@@ -81,6 +81,7 @@ dependencies {
     testImplementation project(':scheduler')
     testImplementation project(':executor')
     testImplementation project(':indexer')
+    testImplementation project(':queue')
 
     testImplementation "io.micronaut:micronaut-http-client"
     testImplementation "io.micronaut:micronaut-http-server-netty"

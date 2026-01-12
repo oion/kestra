@@ -5,6 +5,7 @@ configurations {
 dependencies {
     annotationProcessor project(':processor')
     implementation project(":core")
+    implementation project(":queue")
 
     implementation group: 'dev.failsafe', name: 'failsafe'
 

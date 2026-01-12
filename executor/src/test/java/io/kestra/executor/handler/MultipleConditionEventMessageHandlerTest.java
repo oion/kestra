@@ -5,7 +5,7 @@ import io.kestra.core.models.executions.Execution;
 import io.kestra.core.models.flows.GenericFlow;
 import io.kestra.core.repositories.ExecutionRepositoryInterface;
 import io.kestra.core.repositories.FlowRepositoryInterface;
-import io.kestra.core.runners.MultipleConditionEvent;
+import io.kestra.executor.event.MultipleConditionEvent;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 

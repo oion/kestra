@@ -1,7 +1,7 @@
 package io.kestra.queue.jdbc;
 
 import io.kestra.core.queues.QueueException;
-import io.kestra.queue.KeyedDispatchEvent;
+import io.kestra.core.queues.event.KeyedDispatchEvent;
 import io.kestra.queue.KeyedDispatchQueueInterface;
 import io.kestra.queue.QueueSubscriber;
 import io.kestra.queue.QueueService;

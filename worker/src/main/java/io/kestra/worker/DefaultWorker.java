@@ -34,6 +34,8 @@ import io.kestra.core.utils.*;
 import io.kestra.plugin.core.flow.WorkingDirectory;
 import io.kestra.core.scheduler.TriggerEventQueue;
 import io.kestra.core.scheduler.events.TriggerReceived;
+import io.kestra.queue.BroadcastQueueInterface;
+import io.kestra.queue.QueueSubscriber;
 import io.micronaut.context.annotation.Parameter;
 import io.micronaut.context.event.ApplicationEventPublisher;
 import io.micronaut.core.annotation.Introspected;
@@ -99,8 +101,7 @@ public class DefaultWorker implements Worker {
     private QueueInterface<WorkerTriggerResult> workerTriggerResultQueue;
 
     @Inject
-    @Named(QueueFactoryInterface.KILL_NAMED)
-    private QueueInterface<ExecutionKilled> executionKilledQueue;
+    private BroadcastQueueInterface<ExecutionKilled> executionKilledQueue;
 
     @Inject
     @Named(QueueFactoryInterface.METRIC_QUEUE)
@@ -160,6 +161,7 @@ public class DefaultWorker implements Worker {
     private final AtomicReference<ServiceState> state = new AtomicReference<>();
 
     private final List<Runnable> receiveCancellations = new ArrayList<>();
+    private final List<QueueSubscriber<?>> queueSubscribers = new ArrayList<>();
 
     @Getter
     private final Integer numThreads;
@@ -233,41 +235,46 @@ public class DefaultWorker implements Worker {
 
     @Override
     public void run() {
-        this.receiveCancellations.addFirst(this.executionKilledQueue.receive(executionKilled -> {
-            if (executionKilled == null || !executionKilled.isLeft()) {
-                return;
-            }
-
-            ExecutionKilled.State state = executionKilled.getLeft().getState();
-
-            if (state != null && state != ExecutionKilled.State.EXECUTED) {
-                return;
-            }
-
-            metricRegistry
-                .counter(MetricRegistry.METRIC_WORKER_KILLED_COUNT, MetricRegistry.METRIC_WORKER_KILLED_COUNT_DESCRIPTION, metricRegistry.tags(executionKilled.getLeft()))
-                .increment();
-
-            synchronized (this) {
-                if (executionKilled.getLeft() instanceof ExecutionKilledExecution executionKilledExecution) {
-                    killedExecution.add(executionKilledExecution.getExecutionId());
-
-                    workerCallableReferences
-                        .stream()
-                        .filter(workerCallable -> workerCallable instanceof WorkerTaskCallable)
-                        .map(workerCallable -> (WorkerTaskCallable) workerCallable)
-                        .filter(workerCallable -> executionKilledExecution.isEqual(workerCallable.getWorkerTask()))
-                        .forEach(AbstractWorkerCallable::kill);
-                } else if (executionKilled.getLeft() instanceof ExecutionKilledTrigger executionKilledTrigger) {
-                    workerCallableReferences
-                        .stream()
-                        .filter(workerCallable -> workerCallable instanceof AbstractWorkerTriggerCallable)
-                        .map(workerCallable -> (AbstractWorkerTriggerCallable) workerCallable)
-                        .filter(workerCallable -> executionKilledTrigger.isEqual(workerCallable.getWorkerTrigger().getTriggerContext()))
-                        .forEach(AbstractWorkerCallable::kill);
+        try {
+            this.queueSubscribers.addFirst(this.executionKilledQueue.subscriber().subscribe(executionKilled -> {
+                if (executionKilled == null || !executionKilled.isLeft()) {
+                    return;
                 }
-            }
-        }));
+
+                ExecutionKilled.State state = executionKilled.getLeft().getState();
+
+                if (state != null && state != ExecutionKilled.State.EXECUTED) {
+                    return;
+                }
+
+                metricRegistry
+                    .counter(MetricRegistry.METRIC_WORKER_KILLED_COUNT, MetricRegistry.METRIC_WORKER_KILLED_COUNT_DESCRIPTION, metricRegistry.tags(executionKilled.getLeft()))
+                    .increment();
+
+                synchronized (this) {
+                    if (executionKilled.getLeft() instanceof ExecutionKilledExecution executionKilledExecution) {
+                        killedExecution.add(executionKilledExecution.getExecutionId());
+
+                        workerCallableReferences
+                            .stream()
+                            .filter(workerCallable -> workerCallable instanceof WorkerTaskCallable)
+                            .map(workerCallable -> (WorkerTaskCallable) workerCallable)
+                            .filter(workerCallable -> executionKilledExecution.isEqual(workerCallable.getWorkerTask()))
+                            .forEach(AbstractWorkerCallable::kill);
+                    } else if (executionKilled.getLeft() instanceof ExecutionKilledTrigger executionKilledTrigger) {
+                        workerCallableReferences
+                            .stream()
+                            .filter(workerCallable -> workerCallable instanceof AbstractWorkerTriggerCallable)
+                            .map(workerCallable -> (AbstractWorkerTriggerCallable) workerCallable)
+                            .filter(workerCallable -> executionKilledTrigger.isEqual(workerCallable.getWorkerTrigger().getTriggerContext()))
+                            .forEach(AbstractWorkerCallable::kill);
+                    }
+                }
+            }));
+        } catch (QueueException e) {
+            // FIXME
+            throw new RuntimeException(e);
+        }
 
         this.receiveCancellations.addFirst(this.workerJobQueue.subscribe(
             this.id,
@@ -325,15 +332,17 @@ public class DefaultWorker implements Worker {
     }
 
     private void enterMaintenance() {
-        this.executionKilledQueue.pause();
         this.workerJobQueue.pause();
+
+        this.queueSubscribers.forEach(QueueSubscriber::pause);
 
         this.setState(ServiceState.MAINTENANCE);
     }
 
     private void exitMaintenance() {
-        this.executionKilledQueue.resume();
         this.workerJobQueue.resume();
+
+        this.queueSubscribers.forEach(QueueSubscriber::resume);
 
         this.setState(ServiceState.RUNNING);
     }
@@ -561,7 +570,7 @@ public class DefaultWorker implements Worker {
         metricRegistry
             .counter(MetricRegistry.METRIC_WORKER_TRIGGER_STARTED_COUNT, MetricRegistry.METRIC_WORKER_TRIGGER_STARTED_COUNT_DESCRIPTION, metricRegistry.tags(workerTrigger, workerGroup))
             .increment();
-        
+
         triggerEventQueue.send(new TriggerReceived(TriggerId.of(workerTrigger.getTriggerContext()), getId()));
 
         this.metricRegistry

@@ -1,7 +1,7 @@
 package io.kestra.queue.jdbc;
 
 import io.kestra.core.queues.QueueException;
-import io.kestra.queue.BroadcastEvent;
+import io.kestra.core.queues.event.BroadcastEvent;
 import io.kestra.queue.BroadcastQueueInterface;
 import io.kestra.queue.QueueSubscriber;
 import io.kestra.queue.QueueService;
@@ -20,11 +20,15 @@ public class JdbcBroadcastQueue<T extends BroadcastEvent> extends AbstractJdbcQu
     @Override
     public void emit(T message) throws QueueException {
         this.internalEmit(null, message);
+
+        listeners().forEach(l -> l.accept(message));
     }
 
     @Override
     public void emit(List<T> messages) throws QueueException {
         this.internalEmit(null, messages);
+
+        listeners().forEach(l -> messages.forEach(l::accept));
     }
 
     @Override

@@ -1,6 +1,7 @@
 package io.kestra.queue;
 
 import io.kestra.core.queues.QueueException;
+import io.kestra.core.queues.event.DispatchEvent;
 
 import java.util.List;
 

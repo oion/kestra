@@ -1,5 +1,8 @@
 package io.kestra.queue.jdbc;
 
+import io.kestra.core.queues.event.BroadcastEvent;
+import io.kestra.core.queues.event.DispatchEvent;
+import io.kestra.core.queues.event.VNodeDispatchEvent;
 import io.kestra.queue.*;
 import io.kestra.queue.jdbc.client.JdbcQueueClient;
 import io.micronaut.context.ApplicationContext;
@@ -34,7 +37,7 @@ public class JdbcQueueFactory {
             ));
 
         QueueFactory
-            .listAllEvent(this.getClass().getClassLoader(), KeyedDispatchEvent.class)
+            .listAllEvent(this.getClass().getClassLoader(), io.kestra.core.queues.event.KeyedDispatchEvent.class)
             .forEach(event -> applicationContext.registerSingleton(
                 KeyedDispatchQueueInterface.class,
                 new JdbcKeyedDispatchQueue<>(event, queueService, jdbcQueueClient),

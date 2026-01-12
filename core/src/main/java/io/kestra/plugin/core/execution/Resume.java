@@ -86,7 +86,7 @@ public class Resume  extends Task implements RunnableTask<VoidOutput> {
 
         ApplicationContext applicationContext = ((DefaultRunContext)runContext).getApplicationContext();
         ExecutionRepositoryInterface executionRepository = applicationContext.getBean(ExecutionRepositoryInterface.class);
-        QueueInterface<ExecutionCommand> executionCommandQueue = applicationContext.getBean(QueueInterface.class, Qualifiers.byName(QueueFactoryInterface.EXECUTION_COMMAND_NAMED));
+        QueueInterface<ExecutionCommand> executionCommandQueue = applicationContext.getBean(QueueInterface.class); // FIXME, anyway, it will be removed in 2.0
 
         Execution execution = executionRepository.findById(executionInfo.tenantId(), executionInfo.id())
             .orElseThrow(() -> new IllegalArgumentException("No execution found for execution id " + executionInfo.id()));

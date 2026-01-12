@@ -121,5 +121,5 @@ public abstract class AbstractKeyedDispatchQueueTest extends AbstractQueueTest {
     }
 
     @Introspected
-    public record TestKeyedDispatch(String key, Integer id) implements KeyedDispatchEvent {}
+    public record TestKeyedDispatch(String key, Integer id) implements io.kestra.core.queues.event.KeyedDispatchEvent {}
 }

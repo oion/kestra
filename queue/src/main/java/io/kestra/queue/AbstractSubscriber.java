@@ -1,6 +1,7 @@
 package io.kestra.queue;
 
 import io.kestra.core.queues.QueueException;
+import io.kestra.core.queues.event.Event;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.CountDownLatch;

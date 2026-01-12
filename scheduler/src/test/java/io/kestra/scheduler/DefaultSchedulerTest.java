@@ -19,6 +19,7 @@ import io.kestra.core.services.MaintenanceService;
 import io.kestra.core.services.PluginDefaultService;
 import io.kestra.core.utils.Disposable;
 import io.kestra.core.utils.ExecutorsUtils;
+import io.kestra.queue.BroadcastQueueInterface;
 import io.kestra.scheduler.internals.DefaultSchedulableTriggerFetcher;
 import io.kestra.scheduler.internals.SchedulableEvaluator;
 import io.kestra.scheduler.pubsub.TriggerWorkerJobPublisher;
@@ -294,7 +295,7 @@ class DefaultSchedulerTest {
             triggerExecutionPublisher,
             runContextFactory,
             conditionService,
-            Mockito.mock(QueueInterface.class)
+            Mockito.mock(BroadcastQueueInterface.class)
         );
     }
 

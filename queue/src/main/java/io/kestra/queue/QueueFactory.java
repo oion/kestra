@@ -1,5 +1,6 @@
 package io.kestra.queue;
 
+import io.kestra.core.queues.event.Event;
 import io.micronaut.context.annotation.Factory;
 import io.micronaut.core.beans.BeanIntrospectionReference;
 import io.micronaut.core.io.service.ServiceDefinition;

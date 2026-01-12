@@ -16,6 +16,7 @@ import io.kestra.executor.ExecutionStateStore;
 import io.kestra.executor.ExecutorContext;
 import io.kestra.executor.ExecutorService;
 import io.kestra.executor.ExecutorMessageHandler;
+import io.kestra.queue.BroadcastQueueInterface;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
@@ -43,8 +44,7 @@ public class ExecutionKilledExecutionMessageHandler implements ExecutorMessageHa
     private FlowMetaStoreInterface flowMetaStore;
 
     @Inject
-    @Named(QueueFactoryInterface.KILL_NAMED)
-    private QueueInterface<ExecutionKilled> killQueue;
+    private BroadcastQueueInterface<ExecutionKilled> killQueue;
 
     @Override
     public Optional<ExecutorContext> handle(ExecutionKilledExecution message) {

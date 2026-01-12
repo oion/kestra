@@ -1,6 +1,7 @@
 package io.kestra.queue.jdbc;
 
 import io.kestra.core.queues.QueueException;
+import io.kestra.core.queues.event.VNodeDispatchEvent;
 import io.kestra.queue.*;
 import io.kestra.queue.jdbc.client.JdbcDispatchSubscriber;
 import io.kestra.queue.jdbc.client.JdbcQueueClient;

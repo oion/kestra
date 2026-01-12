@@ -7,7 +7,7 @@ import io.kestra.core.utils.Either;
 import io.kestra.core.utils.Rethrow;
 import io.kestra.jdbc.runner.JdbcQueueConfiguration;
 import io.kestra.queue.AbstractSubscriber;
-import io.kestra.queue.Event;
+import io.kestra.core.queues.event.Event;
 import io.kestra.queue.QueueSubscriber;
 import io.kestra.queue.QueueService;
 import lombok.extern.slf4j.Slf4j;

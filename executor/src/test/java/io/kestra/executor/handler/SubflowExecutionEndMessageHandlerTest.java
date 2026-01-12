@@ -2,11 +2,12 @@ package io.kestra.executor.handler;
 
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.executions.Execution;
+import io.kestra.core.models.executions.Variables;
 import io.kestra.core.models.flows.GenericFlow;
 import io.kestra.core.models.flows.State;
 import io.kestra.core.repositories.ExecutionRepositoryInterface;
 import io.kestra.core.repositories.FlowRepositoryInterface;
-import io.kestra.core.runners.SubflowExecutionEnd;
+import io.kestra.executor.event.SubflowExecutionEndEvent;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
@@ -31,14 +32,14 @@ class SubflowExecutionEndMessageHandlerTest {
         var execution = Execution.newExecution(flow, Collections.emptyList());
         executionRepository.save(execution);
 
-        var subflowExecutionEnd = SubflowExecutionEnd
-            .builder()
-            .childExecution(execution)
-            .parentExecutionId(parentExecution.getId())
-            .state(State.Type.SUCCESS)
-            .taskId("task")
-            .taskRunId("taskRun")
-            .build();
+        var subflowExecutionEnd = new SubflowExecutionEndEvent(
+            execution,
+            parentExecution.getId(),
+            "task",
+            "taskRun",
+            State.Type.SUCCESS,
+            Variables.EMPTY
+        );
 
         subflowExecutionEndMessageHandler.handle(subflowExecutionEnd);
     }

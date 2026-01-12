@@ -5,6 +5,7 @@ configurations {
 dependencies {
     annotationProcessor project(':processor')
     implementation project(":core")
+    implementation project(":queue")
 
     // test
     testAnnotationProcessor project(':processor')

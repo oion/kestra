@@ -15,6 +15,7 @@ dependencies {
 
     annotationProcessor project(':processor')
     implementation project(":core")
+    implementation project(":queue")
 
     implementation "io.micronaut:micronaut-management"
     implementation "io.micronaut:micronaut-http-client"

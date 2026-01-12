@@ -24,9 +24,15 @@ import io.kestra.core.server.ServiceType;
 import io.kestra.core.services.*;
 import io.kestra.core.storages.StorageContext;
 import io.kestra.core.utils.*;
+import io.kestra.executor.event.MultipleConditionEvent;
+import io.kestra.executor.event.SubflowExecutionEndEvent;
+import io.kestra.executor.event.SubflowExecutionResultEvent;
 import io.kestra.executor.handler.*;
 import io.kestra.core.scheduler.TriggerEventQueue;
 import io.kestra.core.scheduler.events.TriggerExecutionTerminated;
+import io.kestra.queue.BroadcastQueueInterface;
+import io.kestra.queue.DispatchQueueInterface;
+import io.kestra.queue.QueueSubscriber;
 import io.micronaut.context.annotation.Value;
 import io.micronaut.context.event.ApplicationEventPublisher;
 import jakarta.annotation.PostConstruct;
@@ -55,8 +61,7 @@ public class DefaultExecutor extends AbstractService implements Executor {
     @Named(QueueFactoryInterface.EXECUTION_NAMED)
     private QueueInterface<Execution> executionQueue;
     @Inject
-    @Named(QueueFactoryInterface.EXECUTION_COMMAND_NAMED)
-    private QueueInterface<ExecutionCommand> executionCommandQueue;
+    private DispatchQueueInterface<ExecutionCommand> executionCommandQueue;
     @Inject
     @Named(QueueFactoryInterface.EXECUTION_EVENT_NAMED)
     private QueueInterface<ExecutionEvent> executionEventQueue;
@@ -67,17 +72,13 @@ public class DefaultExecutor extends AbstractService implements Executor {
     @Named(QueueFactoryInterface.WORKERTASKRESULT_NAMED)
     private QueueInterface<WorkerTaskResult> workerTaskResultQueue;
     @Inject
-    @Named(QueueFactoryInterface.KILL_NAMED)
-    private QueueInterface<ExecutionKilled> killQueue;
+    private BroadcastQueueInterface<ExecutionKilled> killQueue;
     @Inject
-    @Named(QueueFactoryInterface.SUBFLOWEXECUTIONRESULT_NAMED)
-    private QueueInterface<SubflowExecutionResult> subflowExecutionResultQueue;
+    private DispatchQueueInterface<SubflowExecutionResultEvent> subflowExecutionResultQueue;
     @Inject
-    @Named(QueueFactoryInterface.SUBFLOWEXECUTIONEND_NAMED)
-    private QueueInterface<SubflowExecutionEnd> subflowExecutionEndQueue;
+    private DispatchQueueInterface<SubflowExecutionEndEvent> subflowExecutionEndQueue;
     @Inject
-    @Named(QueueFactoryInterface.MULTIPLE_CONDITION_EVENT_NAMED)
-    private QueueInterface<MultipleConditionEvent> multipleConditionEventQueue;
+    private DispatchQueueInterface<MultipleConditionEvent> multipleConditionEventQueue;
     @Inject
     private SkipExecutionService skipExecutionService;
     @Inject
@@ -142,6 +143,7 @@ public class DefaultExecutor extends AbstractService implements Executor {
     private ScheduledFuture<?> monitorSLAFuture;
 
     private final List<Runnable> receiveCancellations = new ArrayList<>();
+    private final List<QueueSubscriber<?>> queueSubscribers = new ArrayList<>();
     private final AtomicBoolean isPaused = new AtomicBoolean(false);
     private final AtomicBoolean shutdown = new AtomicBoolean(false);
 
@@ -188,7 +190,6 @@ public class DefaultExecutor extends AbstractService implements Executor {
     public void run() {
         // listen to executor related queues
         this.receiveCancellations.addFirst(this.executionQueue.receive(Executor.class, this::executionQueue));
-        this.receiveCancellations.addFirst(this.executionCommandQueue.receive(Executor.class, this::executionCommandQueue));
         this.receiveCancellations.addFirst(this.executionEventQueue.receiveBatch(
             Executor.class,
             executions -> {
@@ -220,10 +221,16 @@ public class DefaultExecutor extends AbstractService implements Executor {
                 CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
             }
         ));
-        this.receiveCancellations.addFirst(this.killQueue.receive(Executor.class, this::killQueue));
-        this.receiveCancellations.addFirst(this.subflowExecutionResultQueue.receive(Executor.class, this::subflowExecutionResultQueue));
-        this.receiveCancellations.addFirst(this.subflowExecutionEndQueue.receive(Executor.class, this::subflowExecutionEndQueue));
-        this.receiveCancellations.addFirst(this.multipleConditionEventQueue.receive(Executor.class, this::multipleConditionEventQueue));
+        try {
+            this.queueSubscribers.addFirst(this.executionCommandQueue.subscriber().subscribe(this::executionCommandQueue));
+            this.queueSubscribers.addFirst(this.subflowExecutionResultQueue.subscriber().subscribe(this::subflowExecutionResultQueue));
+            this.queueSubscribers.addFirst(this.subflowExecutionEndQueue.subscriber().subscribe(this::subflowExecutionEndQueue));
+            this.queueSubscribers.addFirst(this.multipleConditionEventQueue.subscriber().subscribe(this::multipleConditionEventQueue));
+            this.queueSubscribers.addFirst(this.killQueue.subscriber().subscribe(this::killQueue));
+        } catch (QueueException e) {
+            // FIXME
+            throw new RuntimeException(e);
+        }
 
         // Register maintenance listener
         this.receiveCancellations.add(this.maintenanceService.listen(new MaintenanceService.MaintenanceListener() {
@@ -397,13 +404,13 @@ public class DefaultExecutor extends AbstractService implements Executor {
         maybeExecutor.ifPresent(executor -> this.toExecution(executor, true));
     }
 
-    private void subflowExecutionResultQueue(Either<SubflowExecutionResult, DeserializationException> either) {
+    private void subflowExecutionResultQueue(Either<SubflowExecutionResultEvent, DeserializationException> either) {
         if (either.isRight()) {
             log.error("Unable to deserialize a subflow execution result: {}", either.getRight().getMessage());
             return;
         }
 
-        SubflowExecutionResult message = either.getLeft();
+        SubflowExecutionResultEvent message = either.getLeft();
         if (skipExecutionService.skipExecution(message.getExecutionId())) {
             log.warn(SKIPPING_EXECUTION, message.getExecutionId());
             return;
@@ -417,19 +424,19 @@ public class DefaultExecutor extends AbstractService implements Executor {
         maybeExecutor.ifPresent(this::toExecution);
     }
 
-    private void subflowExecutionEndQueue(Either<SubflowExecutionEnd, DeserializationException> either) {
+    private void subflowExecutionEndQueue(Either<SubflowExecutionEndEvent, DeserializationException> either) {
         if (either.isRight()) {
             log.error("Unable to deserialize a subflow execution end: {}", either.getRight().getMessage());
             return;
         }
 
-        SubflowExecutionEnd message = either.getLeft();
-        if (skipExecutionService.skipExecution(message.getParentExecutionId())) {
-            log.warn(SKIPPING_EXECUTION, message.getParentExecutionId());
+        SubflowExecutionEndEvent message = either.getLeft();
+        if (skipExecutionService.skipExecution(message.parentExecutionId())) {
+            log.warn(SKIPPING_EXECUTION, message.parentExecutionId());
             return;
         }
-        if (skipExecutionService.skipExecution(message.getChildExecution())) {
-            log.warn(SKIPPING_EXECUTION, message.getChildExecution().getId());
+        if (skipExecutionService.skipExecution(message.childExecution())) {
+            log.warn(SKIPPING_EXECUTION, message.childExecution().getId());
             return;
         }
 
@@ -570,8 +577,8 @@ public class DefaultExecutor extends AbstractService implements Executor {
     private void enterMaintenance() {
         this.executionQueue.pause();
         this.workerTaskResultQueue.pause();
-        this.killQueue.pause();
-        this.subflowExecutionResultQueue.pause();
+
+        this.queueSubscribers.forEach(QueueSubscriber::pause);
 
         this.isPaused.set(true);
         this.setState(ServiceState.MAINTENANCE);
@@ -580,8 +587,8 @@ public class DefaultExecutor extends AbstractService implements Executor {
     private void exitMaintenance() {
         this.executionQueue.resume();
         this.workerTaskResultQueue.resume();
-        this.killQueue.resume();
-        this.subflowExecutionResultQueue.resume();
+
+        this.queueSubscribers.forEach(QueueSubscriber::resume);
 
         this.isPaused.set(false);
         this.setState(ServiceState.RUNNING);
@@ -647,7 +654,7 @@ public class DefaultExecutor extends AbstractService implements Executor {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> outputs = (Map<String, Object>) execution.getTrigger().getVariables().get("taskRunOutputs");
                     Variables variables = variablesService.of(StorageContext.forExecution(executor.getExecution()), outputs);
-                    SubflowExecutionEnd subflowExecutionEnd = new SubflowExecutionEnd(executor.getExecution(), parentExecutionId, taskRunId, taskId, execution.getState().getCurrent(), variables);
+                    SubflowExecutionEndEvent subflowExecutionEnd = new SubflowExecutionEndEvent(executor.getExecution(), parentExecutionId, taskRunId, taskId, execution.getState().getCurrent(), variables);
                     this.subflowExecutionEndQueue.emit(subflowExecutionEnd);
                 }
 
@@ -765,6 +772,7 @@ public class DefaultExecutor extends AbstractService implements Executor {
     @Override
     protected ServiceState doStop() {
         this.receiveCancellations.forEach(Runnable::run);
+        this.queueSubscribers.forEach(QueueSubscriber::close);
         ExecutorsUtils.closeScheduledThreadPool(scheduledExecutorService, Duration.ofSeconds(5), List.of(executionDelayFuture, monitorSLAFuture));
         return ServiceState.TERMINATED_GRACEFULLY;
     }
