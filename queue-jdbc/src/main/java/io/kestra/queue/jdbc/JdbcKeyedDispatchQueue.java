@@ -28,7 +28,7 @@ public class JdbcKeyedDispatchQueue<T extends KeyedDispatchEvent> extends Abstra
     }
 
     @Override
-    public QueueSubscriber<T> subscriber(String routingKey) throws QueueException {
+    public QueueSubscriber<T> subscriber(String routingKey) {
         return new JdbcDispatchSubscriber<>(
             cls,
             queueService,

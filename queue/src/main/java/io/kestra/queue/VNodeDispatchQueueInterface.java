@@ -10,5 +10,5 @@ public interface VNodeDispatchQueueInterface<T extends VNodeDispatchEvent> exten
 
     void emit(List<T> messages) throws QueueException;
 
-    QueueSubscriber<T> subscriber(Set<Integer> vNodes) throws QueueException;
+    QueueSubscriber<T> subscriber(Set<Integer> vNodes);
 }
